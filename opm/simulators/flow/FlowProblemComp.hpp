@@ -190,6 +190,9 @@ public:
         this->initializeSimulatorTime_();
 
         this->initFluidSystem_();
+        if (FluidSystem::isGasWat()) {
+            initGasWat_(eclState);
+        }
         if (eclState.getSimulationConfig().rock_config().active()) {
             throw std::runtime_error("Rock compaction (ROCKCOMP) is not supported "
                                      "by compositional modeling yet");
@@ -572,6 +575,23 @@ protected:
                                      aquCell->K + 1,
                                      aquCell->aquifer_id));
         }
+    }
+
+    // With GASWAT, H2O is a component of the equation of state, and the
+    // aqueous phase is its liquid phase.
+    void initGasWat_(const EclipseState& eclState) const
+    {
+        const auto& aquifers = eclState.aquifer();
+        if (aquifers.hasAnalyticalAquifer() || aquifers.hasNumericalAquifer()) {
+            throw std::runtime_error("Aquifers are not supported with GASWAT");
+        }
+
+        const auto& props = eclState.compositionalConfig().gasWatProps();
+        OpmLog::info(fmt::format("GASWAT: the liquid phase of the equation of state is the "
+                                 "aqueous phase, with component {} as water and a salinity "
+                                 "of {} mol/kg",
+                                 FluidSystem::componentName(props.water_component),
+                                 props.salinity));
     }
 
     void readEclRestartSolution_()
