@@ -494,6 +494,13 @@ public:
             };
         };
 
+        // With GASWAT, the liquid phase is the aqueous phase, and there is no
+        // oil. The oil vectors then refer to the inactive water slot, which
+        // reports zero.
+        const bool gasWat = FluidSystem::isGasWat();
+        const unsigned oilIdx = gasWat ? FluidSystem::waterPhaseIdx : FluidSystem::oilPhaseIdx;
+        const unsigned watIdx = gasWat ? FluidSystem::oilPhaseIdx : FluidSystem::waterPhaseIdx;
+
         const auto handlers = std::array{
             Entry{ScalarEntry{std::vector{"BPR"sv, "BPRESSUR"sv},
                               [](const Context& ectx)
@@ -510,21 +517,21 @@ public:
                   }
             },
             Entry{ScalarEntry{"BWPR"sv,
-                              [](const Context& ectx)
+                              [watIdx](const Context& ectx)
                               {
-                                  return FluidSystem::phaseIsActive(waterPhaseIdx)
-                                      ? getValue(ectx.fs.pressure(waterPhaseIdx))
+                                  return FluidSystem::phaseIsActive(watIdx)
+                                      ? getValue(ectx.fs.pressure(watIdx))
                                       : Scalar{0};
                               }
                   }
             },
             Entry{ScalarEntry{"BRPV"sv, reservoirPoreVolume}},
-            Entry{ScalarEntry{"BWPV"sv, phasePoreVolume(waterPhaseIdx)}},
-            Entry{ScalarEntry{"BOPV"sv, phasePoreVolume(oilPhaseIdx)}},
+            Entry{ScalarEntry{"BWPV"sv, phasePoreVolume(watIdx)}},
+            Entry{ScalarEntry{"BOPV"sv, phasePoreVolume(oilIdx)}},
             Entry{ScalarEntry{"BGPV"sv, phasePoreVolume(gasPhaseIdx)}},
             Entry{ScalarEntry{std::vector{"BSOIL"sv, "BOSAT"sv},
-                              [](const Context& ectx)
-                              { return ectx.intQuants.saturationForOutput(oilPhaseIdx); }
+                              [oilIdx](const Context& ectx)
+                              { return ectx.intQuants.saturationForOutput(oilIdx); }
                   }
             },
             Entry{ScalarEntry{std::vector{"BSGAS"sv, "BGSAT"sv},
@@ -533,14 +540,14 @@ public:
                   }
             },
             Entry{ScalarEntry{std::vector{"BSWAT"sv, "BWSAT"sv},
-                              [](const Context& ectx)
+                              [watIdx](const Context& ectx)
                               {
-                                  return ectx.intQuants.saturationForOutput(waterPhaseIdx);
+                                  return ectx.intQuants.saturationForOutput(watIdx);
                               }
                   }
             },
             Entry{ScalarEntry{std::vector{"BDENO"sv, "BODEN"sv},
-                              densityIfPresent(oilPhaseIdx)
+                              densityIfPresent(oilIdx)
                   }
             },
             Entry{ScalarEntry{std::vector{"BDENG"sv, "BGDEN"sv},
@@ -548,11 +555,11 @@ public:
                   }
             },
             Entry{ScalarEntry{std::vector{"BDENW"sv, "BWDEN"sv},
-                              densityIfPresent(waterPhaseIdx)
+                              densityIfPresent(watIdx)
                   }
             },
             Entry{ScalarEntry{std::vector{"BVOIL"sv, "BOVIS"sv},
-                              viscosityIfPresent(oilPhaseIdx)
+                              viscosityIfPresent(oilIdx)
                   }
             },
             Entry{ScalarEntry{std::vector{"BVGAS"sv, "BGVIS"sv},
@@ -560,7 +567,7 @@ public:
                   }
             },
             Entry{ScalarEntry{std::vector{"BVWAT"sv, "BWVIS"sv},
-                              viscosityIfPresent(waterPhaseIdx)
+                              viscosityIfPresent(watIdx)
                   }
             },
             Entry{ScalarEntry{std::vector{"BTEMP"sv, "BTCNFHEA"sv},
