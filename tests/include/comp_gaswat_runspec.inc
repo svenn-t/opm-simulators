@@ -12,6 +12,9 @@ GASWAT
 TABDIMS
 /
 
+EQLDIMS
+/
+
 DIMENS
 3 1 1 /
 

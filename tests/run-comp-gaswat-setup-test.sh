@@ -61,6 +61,10 @@ expect_success COMP_GASWAT_SETUP \
 
 # Initialized from the compositions of the aqueous phase and the gas, and SWAT.
 expect_success COMP_GASWAT_EXPLICIT_AMF
+
+# Equilibrated with the brine at the gas-water contact.
+expect_success COMP_GASWAT_EQUIL \
+  'Equilibration region 1: two phases, liquid composition specified (EQUIL item 10 is 3). The saturation pressure at the gas-water contact'
 expect_failure COMP_GASWAT_XMF_AMF 'XMF and AMF both give the composition of the aqueous phase'
 
 expect_failure COMP_GASWAT_AQUIFER 'Aquifers are not supported with GASWAT'
