@@ -329,7 +329,9 @@ updateSurfaceQuantities(const Simulator& simulator)
     // reservoir fluid a producing injector takes in could not leave the wellbore.
     const bool injecting = this->well_ecl_.isInjector()
         && getValue(this->primary_variables_.getTotalRate()) >= 0.;
-    if (injecting && this->isWaterInjector_()) {
+    // With GASWAT, water is a component of the equation of state, which the
+    // water injector injects as a stream.
+    if (injecting && this->isWaterInjector_() && !FluidSystem::isGasWat()) {
         // The stream is water alone, so the hydrocarbon surface split carries
         // no weight and needs no flash.
         if constexpr (waterEnabled) {
@@ -346,7 +348,7 @@ updateSurfaceQuantities(const Simulator& simulator)
         for (unsigned comp_idx = 0; comp_idx < num_comp; ++comp_idx) {
             fluid_state.setMoleFraction(comp_idx, std::max(inj_composition[comp_idx], 1.e-10));
         }
-        // the injection stream carries no water
+        // the injection stream carries no water of a water phase of its own
         updateSurfaceCondition_(surface_cond, surface_water_density, fluid_state, Scalar{0.});
     } else { // the composition will be from the wellbore
         // here, it will use the composition from the wellbore and the pressure and temperature from the surface condition
@@ -889,7 +891,7 @@ updateWellStateFromPrimaryVariables(SingleWellState& well_state) const
         std::fill(surface_phase_rates.begin(), surface_phase_rates.end(), Scalar{0.});
         switch (this->well_ecl_.getInjectionProperties().injectorType) {
         case InjectorType::WATER:
-            surface_phase_rates[FluidSystem::waterPhaseIdx] = total_rate;
+            surface_phase_rates[CompWellPhases<FluidSystem>::waterPhaseIdx()] = total_rate;
             break;
         case InjectorType::OIL:
             surface_phase_rates[FluidSystem::oilPhaseIdx] = total_rate;

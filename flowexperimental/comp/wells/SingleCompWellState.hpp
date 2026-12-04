@@ -120,9 +120,10 @@ public:
                                  const ScheduleState& schedule_state,
                                  const SummaryState& st);
 
-    // The WELLSTRE composition an oil or gas injector injects.
-    static const std::vector<double>& injectionStream(const ScheduleState& schedule_state,
-                                                      const Well& well);
+    // The composition an injector injects: the WELLSTRE stream of an oil or
+    // gas injector, and with GASWAT, H2O for a water injector.
+    static std::vector<double> injectionStream(const ScheduleState& schedule_state,
+                                               const Well& well);
 
     void copyRuntimeStateFrom(const SingleCompWellState& other, bool keep_control);
 
