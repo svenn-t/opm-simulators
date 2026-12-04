@@ -39,6 +39,7 @@
 #include <opm/material/common/MathToolbox.hpp>
 #include <opm/material/common/Valgrind.hpp>
 #include <opm/material/constraintsolvers/PTFlashMethod.hpp>
+#include <opm/material/fluidmatrixinteractions/GasWatLaw.hpp>
 #include <opm/material/fluidstates/CompositionalFluidState.hpp>
 
 #include <opm/models/common/energymodule.hh>
@@ -342,8 +343,10 @@ private:
             Sw = priVars.makeEvaluation(water0Idx, timeIdx);
         }
         const Evaluation L = fluidState_.L();
-        const Evaluation Vm_L = paramCache.correctedMolarVolume(FluidSystem::oilPhaseIdx);
-        const Evaluation Vm_V = paramCache.correctedMolarVolume(FluidSystem::gasPhaseIdx);
+        const Evaluation Vm_L
+            = FluidSystem::phaseMolarVolume(fluidState_, paramCache, FluidSystem::oilPhaseIdx);
+        const Evaluation Vm_V
+            = FluidSystem::phaseMolarVolume(fluidState_, paramCache, FluidSystem::gasPhaseIdx);
 
         // Every component storage term is proportional to the pore-space share
         // occupied by hydrocarbons. If a cell holds only water, a zero share
@@ -400,8 +403,18 @@ private:
         /////////////
 
         // calculate relative permeability
-        MaterialLaw::relativePermeabilities(relativePermeability_,
-                                            materialParams, fluidState_);
+        if (FluidSystem::isGasWat()) {
+            // The aqueous phase is the liquid phase of the equation of state,
+            // and the water phase of the gas-water material law.
+            using AqueousLaw = GasWatLaw<MaterialLaw,
+                                         FluidSystem::oilPhaseIdx,
+                                         FluidSystem::gasPhaseIdx>;
+            AqueousLaw::relativePermeabilities(relativePermeability_, materialParams, fluidState_);
+        }
+        else {
+            MaterialLaw::relativePermeabilities(relativePermeability_,
+                                                materialParams, fluidState_);
+        }
         Valgrind::CheckDefined(relativePermeability_);
 
         // set the phase viscosity and density

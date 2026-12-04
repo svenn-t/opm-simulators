@@ -585,6 +585,9 @@ protected:
         if (aquifers.hasAnalyticalAquifer() || aquifers.hasNumericalAquifer()) {
             throw std::runtime_error("Aquifers are not supported with GASWAT");
         }
+        if (eclState.runspec().hysterPar().active()) {
+            throw std::runtime_error("Hysteresis is not supported with GASWAT");
+        }
 
         const auto& props = eclState.compositionalConfig().gasWatProps();
         OpmLog::info(fmt::format("GASWAT: the liquid phase of the equation of state is the "

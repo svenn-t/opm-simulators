@@ -56,3 +56,4 @@ expect_message COMP_GASWAT_SETUP \
   'GASWAT: the liquid phase of the equation of state is the aqueous phase, with component H2O as water and a salinity of 1 mol/kg'
 
 expect_failure COMP_GASWAT_AQUIFER 'Aquifers are not supported with GASWAT'
+expect_failure COMP_GASWAT_HYSTERESIS 'Hysteresis is not supported with GASWAT'

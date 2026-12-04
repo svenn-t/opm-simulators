@@ -679,7 +679,7 @@ macro(opm-simulators_tests_hook)
     )
 
     # A gas-brine deck with the GASWAT option runs on the simulator without a
-    # water phase, and aquifers are rejected.
+    # water phase, and aquifers and hysteresis are rejected.
     add_test(
       NAME
         runSimulator/comp_gaswat_setup
