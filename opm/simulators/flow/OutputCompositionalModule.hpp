@@ -207,19 +207,21 @@ public:
         this->compC_.outputRestart(sol, this->saturation_[oilPhaseIdx]);
         BaseType::assignToSolution(sol);
 
-        // Use the compositional restart names for phase densities and viscosities.
+        // Use the compositional restart names for phase densities and
+        // viscosities. With GASWAT, the liquid phase is the aqueous phase.
+        const bool gasWat = FluidSystem::isGasWat();
         this->assignPhaseProperties(sol, typename BaseType::PhasePropertyNames {
-            .oilDensity     = "DENO",
+            .oilDensity     = gasWat ? "DENW" : "DENO",
             .gasDensity     = "DENG",
             .waterDensity   = "DENW",
-            .oilViscosity   = "VOIL",
+            .oilViscosity   = gasWat ? "VWAT" : "VOIL",
             .gasViscosity   = "VGAS",
             .waterViscosity = "VWAT",
         });
 
         // Report compositional relative permeabilities under their restart names.
         using M = UnitSystem::measure;
-        this->assignBuffer(sol, "KRO", M::identity,
+        this->assignBuffer(sol, liquidRelPermName_(), M::identity,
                            relativePermeability_[oilPhaseIdx], oilPhaseIdx);
         this->assignBuffer(sol, "KRG", M::identity,
                            relativePermeability_[gasPhaseIdx], gasPhaseIdx);
@@ -762,7 +764,7 @@ protected:
         // Name each phase explicitly: the compositional phase ordering is not
         // the one the black-oil keyword names assume.
         const auto named = std::array{
-            std::pair{static_cast<unsigned>(oilPhaseIdx),   std::string_view{"KRO"}},
+            std::pair{static_cast<unsigned>(oilPhaseIdx),   liquidRelPermName_()},
             std::pair{static_cast<unsigned>(gasPhaseIdx),   std::string_view{"KRG"}},
             std::pair{static_cast<unsigned>(waterPhaseIdx), std::string_view{"KRW"}},
         };
@@ -778,6 +780,11 @@ protected:
 private:
     using ScalarBuffer = typename BaseType::ScalarBuffer;
     std::array<ScalarBuffer, numPhases> relativePermeability_;
+
+    //! \brief The restart name of the liquid relative permeability. With
+    //!        GASWAT, the liquid phase is the aqueous phase.
+    static std::string_view liquidRelPermName_()
+    { return FluidSystem::isGasWat() ? "KRW" : "KRO"; }
 
     bool isDefunctParallelWell(const std::string& wname) const override
     {
