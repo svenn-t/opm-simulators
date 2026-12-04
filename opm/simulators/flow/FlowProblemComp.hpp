@@ -618,33 +618,59 @@ protected:
             throw std::runtime_error("The ECL input file requires the presence of the PRESSURE "
                                      "keyword if the model is initialized explicitly");
 
-        const bool has_xmf = fp.has_double("XMF");
+        // With GASWAT, the aqueous phase is the liquid phase of the equation of
+        // state: SWAT gives its saturation, and XMF or AMF its composition.
+        const bool gasWat = FluidSystem::isGasWat();
+        const bool has_amf = fp.has_double("AMF");
+        if (has_amf && !gasWat) {
+            throw std::runtime_error("AMF gives the composition of the aqueous phase, which "
+                                     "only the GASWAT option has");
+        }
+        if (has_amf && fp.has_double("XMF")) {
+            throw std::runtime_error("XMF and AMF both give the composition of the aqueous "
+                                     "phase with GASWAT; give only one of them");
+        }
+        // The liquid composition comes from XMF, or from AMF with GASWAT.
+        const std::string liquidKeyword = has_amf ? "AMF" : "XMF";
+        const bool has_xmf_or_amf = fp.has_double(liquidKeyword);
         const bool has_ymf = fp.has_double("YMF");
         const bool has_zmf = fp.has_double("ZMF");
-        if ( !has_zmf && !(has_xmf && has_ymf) ) {
-            throw std::runtime_error("The ECL input file requires the presence of ZMF or XMF and YMF "
-                                     "keyword if the model is initialized explicitly");
+        if ( !has_zmf && !(has_xmf_or_amf && has_ymf) ) {
+            throw std::runtime_error(fmt::format("The ECL input file requires the presence of ZMF "
+                                                 "or {} and YMF keyword if the model is "
+                                                 "initialized explicitly", liquidKeyword));
         }
 
-        if (has_zmf && (has_xmf || has_ymf)) {
-            throw std::runtime_error("The ECL input file can not handle explicit initialization "
-                                     "with both ZMF and XMF or YMF");
+        if (has_zmf && (has_xmf_or_amf || has_ymf)) {
+            throw std::runtime_error(fmt::format("The ECL input file can not handle explicit "
+                                                 "initialization with both ZMF and {} or YMF",
+                                                 liquidKeyword));
         }
 
-        if (has_xmf != has_ymf) {
-            throw std::runtime_error("The ECL input file needs XMF and YMF combined to do the explicit "
-                                     "initializtion when using XMF or YMF");
+        if (has_xmf_or_amf != has_ymf) {
+            throw std::runtime_error(fmt::format("The ECL input file needs {0} and YMF combined "
+                                                 "to do the explicit initializtion when using "
+                                                 "{0} or YMF", liquidKeyword));
         }
 
         std::size_t numDof = this->model().numGridDof();
 
         initialFluidStates_.resize(numDof);
 
-        const bool water_active = FluidSystem::phaseIsActive(waterPhaseIdx);
+        // The phases of the saturation keywords. With GASWAT, SWAT is the
+        // saturation of the aqueous phase, which is the liquid phase of the
+        // equation of state, and there is no oil.
+        const bool water_active = FluidSystem::phaseIsActive(waterPhaseIdx) || gasWat;
         const bool gas_active = FluidSystem::phaseIsActive(gasPhaseIdx);
-        const bool oil_active = FluidSystem::phaseIsActive(oilPhaseIdx);
+        const bool oil_active = FluidSystem::phaseIsActive(oilPhaseIdx) && !gasWat;
         const std::array activePhases {water_active, oil_active, gas_active};
         constexpr std::array saturationKeywords {"SWAT", "SOIL", "SGAS"};
+        // The phase of the fluid state with the saturation of SWAT.
+        const unsigned waterSaturationPhaseIdx = gasWat ? FluidSystem::oilPhaseIdx
+                                                        : FluidSystem::waterPhaseIdx;
+        if (gasWat && fp.has_double("SOIL")) {
+            OpmLog::warning("SOIL is ignored with GASWAT, which has no oil phase");
+        }
         std::array<const std::vector<double>*, 3> saturationData {};
         bool allActiveSaturationsSupplied = true;
         for (std::size_t phase = 0; phase < activePhases.size(); ++phase) {
@@ -725,7 +751,7 @@ protected:
                                             saturations[1]);
             }
             if (water_active) {
-                dofFluidState.setSaturation(FluidSystem::waterPhaseIdx,
+                dofFluidState.setSaturation(waterSaturationPhaseIdx,
                                             saturations[0]);
             }
 
@@ -749,8 +775,8 @@ protected:
                     dofFluidState.setPressure(phaseIdx, pressure);
             }
 
-            if (has_xmf && has_ymf) {
-                const auto& xmfData = fp.get_double("XMF");
+            if (has_xmf_or_amf && has_ymf) {
+                const auto& xmfData = fp.get_double(liquidKeyword);
                 const auto& ymfData = fp.get_double("YMF");
                 for (unsigned compIdx = 0; compIdx < numComponents; ++compIdx) {
                     const std::size_t data_idx = compIdx * numDof + dofIdx;
@@ -774,7 +800,8 @@ protected:
                         const auto ymf = (dofFluidState.saturation(FluidSystem::gasPhaseIdx) > 0.) ? zmf : Scalar{0};
                         dofFluidState.setMoleFraction(FluidSystem::gasPhaseIdx, compIdx, ymf);
                     }
-                    if (oil_active) {
+                    // The liquid phase of the equation of state, aqueous with GASWAT.
+                    if (FluidSystem::phaseIsActive(oilPhaseIdx)) {
                         const auto xmf = (dofFluidState.saturation(FluidSystem::oilPhaseIdx) > 0.) ? zmf : Scalar{0};
                         dofFluidState.setMoleFraction(FluidSystem::oilPhaseIdx, compIdx, xmf);
                     }
@@ -796,7 +823,9 @@ protected:
                             globalMaxDeviation));
         }
 
-        if (water_active && Parameters::Get<Parameters::NormalizeExplicitSwat>()) {
+        // A water phase of its own, outside the equation of state.
+        if (FluidSystem::phaseIsActive(waterPhaseIdx)
+            && Parameters::Get<Parameters::NormalizeExplicitSwat>()) {
             normalizeExplicitSwat_();
         }
     }

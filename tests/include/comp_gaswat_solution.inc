@@ -12,3 +12,7 @@ ZMF
  0.3 0.002 0.0
  0.1 0.010 0.0
  0.6 0.988 1.0 /
+
+-- The gas saturation; that of the aqueous phase is the rest.
+SGAS
+ 0.7 0.0 0.0 /
