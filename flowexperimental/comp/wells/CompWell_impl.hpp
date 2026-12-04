@@ -638,9 +638,6 @@ assembleControlEqProd(const SingleWellState& well_state,
         break;
     }
     case WellProducerCMode::ORAT : {
-        if (!WellPhases::hasOil()) {
-            OPM_THROW(std::logic_error, "ORAT control requires an oil phase");
-        }
         const Scalar rate_target = prod_controls.oil_rate;
         const EvalWell& total_rate = this->primary_variables_.getTotalRate();
         const EvalWell oil_rate = total_rate * surface_cond.volume_fractions_[FluidSystem::oilPhaseIdx];
@@ -1047,7 +1044,7 @@ updateWellControl(const SummaryState& summary_state,
 
         if (check_rate_limits) {
             using WellPhases = CompWellPhases<FluidSystem>;
-            if (!changed && WellPhases::hasOil() && production_controls.hasControl(Well::ProducerCMode::ORAT) && current_control != WellProducerCMode::ORAT) {
+            if (!changed && production_controls.hasControl(Well::ProducerCMode::ORAT) && current_control != WellProducerCMode::ORAT) {
                 const Scalar current_rate = -well_state.surface_phase_rates[FluidSystem::oilPhaseIdx];
                 if (current_rate > production_controls.oil_rate) {
                     well_state.production_cmode = WellProducerCMode::ORAT;

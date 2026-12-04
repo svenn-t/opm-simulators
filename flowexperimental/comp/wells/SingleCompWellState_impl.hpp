@@ -121,11 +121,6 @@ update_injector_targets(const Well& well,
             break;
         case InjectorType::GAS:
         case InjectorType::OIL: {
-            if (inj_controls.injector_type == InjectorType::OIL && !WellPhases::hasOil()) {
-                OPM_THROW(std::runtime_error,
-                          "The oil injector " + this->name + " needs an oil phase, which the "
-                          "GASWAT option does not have");
-            }
             const auto& inj_composition = injectionStream(schedule_state, well);
             assert(this->total_molar_fractions.size() == inj_composition.size());
             // TODO: this might not be correct when crossing flow is involved
@@ -163,11 +158,6 @@ update_producer_targets(const Well& well,
 
     // With GASWAT, the aqueous liquid is the water, and there is no oil.
     using WellPhases = CompWellPhases<FluidSystem>;
-    if (!WellPhases::hasOil() && prod_controls.hasControl(Well::ProducerCMode::ORAT)) {
-        OPM_THROW(std::runtime_error,
-                  "The producer " + this->name + " has an ORAT control, but the GASWAT "
-                  "option has no oil phase");
-    }
 
     this->bhp = prod_controls.bhp_limit;
     this->production_cmode = prod_controls.cmode;
