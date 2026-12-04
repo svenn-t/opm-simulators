@@ -36,6 +36,18 @@ expect_success()
   fi
 }
 
+# Require that the log of a deck that has run holds no such message.
+expect_no_message()
+{
+  local name=$1 unexpected=$2
+  local case_path="${RESULT_PATH}/${name}"
+  if grep -Fq "${unexpected}" "${case_path}/flow.log"; then
+    cat "${case_path}/flow.log"
+    echo "${name}: unexpected '${unexpected}'" >&2
+    return 1
+  fi
+}
+
 expect_failure()
 {
   local name=$1 expected=$2
@@ -58,6 +70,12 @@ expect_failure()
 # total composition and SGAS.
 expect_success COMP_GASWAT_SETUP \
   'GASWAT: the liquid phase of the equation of state is the aqueous phase, with component H2O as water and a salinity of 1 mol/kg'
+
+# GASWAT is supported, and water, being a component of the equation of state,
+# needs no water properties.
+expect_no_message COMP_GASWAT_SETUP 'GASWAT: keyword not supported'
+expect_no_message COMP_GASWAT_SETUP 'PVTW is not specified'
+expect_no_message COMP_GASWAT_SETUP 'DENSITY is not specified'
 
 # Initialized from the compositions of the aqueous phase and the gas, and SWAT.
 expect_success COMP_GASWAT_EXPLICIT_AMF
