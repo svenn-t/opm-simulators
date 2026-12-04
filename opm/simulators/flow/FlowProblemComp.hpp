@@ -487,8 +487,9 @@ protected:
 
         // The water saturation endpoints are selected by SATNUM and scaled per
         // cell, so they are read here rather than from the equilibration region.
+        // With GASWAT, they are those of the aqueous phase.
         std::vector<Scalar> connateWater, maxWater;
-        if (FluidSystem::phaseIsActive(FluidSystem::waterPhaseIdx)) {
+        if (FluidSystem::phaseIsActive(FluidSystem::waterPhaseIdx) || FluidSystem::isGasWat()) {
             const auto numDof = this->model().numGridDof();
             connateWater.resize(numDof);
             maxWater.resize(numDof);
@@ -1034,7 +1035,9 @@ private:
         comm.max(bottom.data(), count);
         comm.max(lastCell.data(), count);
 
-        const bool waterActive = FluidSystem::phaseIsActive(FluidSystem::waterPhaseIdx);
+        // With GASWAT, the water end-points are those of the aqueous phase.
+        const bool waterActive = FluidSystem::phaseIsActive(FluidSystem::waterPhaseIdx)
+            || FluidSystem::isGasWat();
         std::vector<int> satTable(numRegions, -1);
         std::vector<int> pvtRegion(numRegions, -1);
         std::vector<Scalar> swl(numRegions, std::numeric_limits<Scalar>::lowest());
@@ -1082,7 +1085,8 @@ private:
             if (!rows[r].empty()) {
                 report += EQUIL::Comp::formatCompositionVersusDepth(
                     r + 1, satTable[r] + 1, rows[r], componentNames,
-                    vanguard.eclState().getDeckUnitSystem());
+                    vanguard.eclState().getDeckUnitSystem(),
+                    FluidSystem::isGasWat() ? "Aqueous" : "Oil");
             }
         }
         OpmLog::note(report);
