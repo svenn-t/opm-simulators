@@ -627,6 +627,7 @@ assembleControlEqProd(const SingleWellState& well_state,
     }
 
     const auto& surface_cond = this->surface_conditions_;
+    using WellPhases = CompWellPhases<FluidSystem>;
 
     switch (current) {
     case WellProducerCMode::BHP : {
@@ -635,6 +636,9 @@ assembleControlEqProd(const SingleWellState& well_state,
         break;
     }
     case WellProducerCMode::ORAT : {
+        if (!WellPhases::hasOil()) {
+            OPM_THROW(std::logic_error, "ORAT control requires an oil phase");
+        }
         const Scalar rate_target = prod_controls.oil_rate;
         const EvalWell& total_rate = this->primary_variables_.getTotalRate();
         const EvalWell oil_rate = total_rate * surface_cond.volume_fractions_[FluidSystem::oilPhaseIdx];
@@ -649,25 +653,25 @@ assembleControlEqProd(const SingleWellState& well_state,
         break;
     }
     case WellProducerCMode::WRAT : {
-        if constexpr (waterEnabled) {
-            const Scalar rate_target = prod_controls.water_rate;
-            const EvalWell& total_rate = this->primary_variables_.getTotalRate();
-            const EvalWell water_rate
-                = total_rate * surface_cond.volume_fractions_[FluidSystem::waterPhaseIdx];
-            control_eq = water_rate + rate_target;
-            break;
-        } else {
+        if (!WellPhases::hasWater()) {
             OPM_THROW(std::logic_error, "WRAT control requires an active water phase");
         }
+        const Scalar rate_target = prod_controls.water_rate;
+        const EvalWell& total_rate = this->primary_variables_.getTotalRate();
+        const EvalWell water_rate
+            = total_rate * surface_cond.volume_fractions_[WellPhases::waterPhaseIdx()];
+        control_eq = water_rate + rate_target;
+        break;
     }
     case WellProducerCMode::LRAT : {
         const Scalar rate_target = prod_controls.liquid_rate;
         const EvalWell& total_rate = this->primary_variables_.getTotalRate();
-        EvalWell liquid_rate = total_rate
-            * surface_cond.volume_fractions_[FluidSystem::oilPhaseIdx];
-        if constexpr (waterEnabled) {
-            liquid_rate += total_rate
-                * surface_cond.volume_fractions_[FluidSystem::waterPhaseIdx];
+        EvalWell liquid_rate = 0.;
+        if (WellPhases::hasOil()) {
+            liquid_rate += total_rate * surface_cond.volume_fractions_[FluidSystem::oilPhaseIdx];
+        }
+        if (WellPhases::hasWater()) {
+            liquid_rate += total_rate * surface_cond.volume_fractions_[WellPhases::waterPhaseIdx()];
         }
         control_eq = liquid_rate + rate_target;
         break;
@@ -1040,7 +1044,8 @@ updateWellControl(const SummaryState& summary_state,
         }
 
         if (check_rate_limits) {
-            if (!changed && production_controls.hasControl(Well::ProducerCMode::ORAT) && current_control != WellProducerCMode::ORAT) {
+            using WellPhases = CompWellPhases<FluidSystem>;
+            if (!changed && WellPhases::hasOil() && production_controls.hasControl(Well::ProducerCMode::ORAT) && current_control != WellProducerCMode::ORAT) {
                 const Scalar current_rate = -well_state.surface_phase_rates[FluidSystem::oilPhaseIdx];
                 if (current_rate > production_controls.oil_rate) {
                     well_state.production_cmode = WellProducerCMode::ORAT;
@@ -1049,13 +1054,11 @@ updateWellControl(const SummaryState& summary_state,
             }
 
             // WELTARG can add a WRAT limit without a water phase
-            if constexpr (waterEnabled) {
-                if (!changed && production_controls.hasControl(Well::ProducerCMode::WRAT) && current_control != WellProducerCMode::WRAT) {
-                    const Scalar current_rate = -well_state.surface_phase_rates[FluidSystem::waterPhaseIdx];
-                    if (current_rate > production_controls.water_rate) {
-                        well_state.production_cmode = WellProducerCMode::WRAT;
-                        changed = true;
-                    }
+            if (!changed && WellPhases::hasWater() && production_controls.hasControl(Well::ProducerCMode::WRAT) && current_control != WellProducerCMode::WRAT) {
+                const Scalar current_rate = -well_state.surface_phase_rates[WellPhases::waterPhaseIdx()];
+                if (current_rate > production_controls.water_rate) {
+                    well_state.production_cmode = WellProducerCMode::WRAT;
+                    changed = true;
                 }
             }
 
@@ -1068,9 +1071,12 @@ updateWellControl(const SummaryState& summary_state,
             }
 
             if (!changed && production_controls.hasControl(Well::ProducerCMode::LRAT) && current_control != WellProducerCMode::LRAT) {
-                Scalar current_rate = -well_state.surface_phase_rates[FluidSystem::oilPhaseIdx];
-                if constexpr (waterEnabled) {
-                    current_rate -= well_state.surface_phase_rates[FluidSystem::waterPhaseIdx];
+                Scalar current_rate = 0.;
+                if (WellPhases::hasOil()) {
+                    current_rate -= well_state.surface_phase_rates[FluidSystem::oilPhaseIdx];
+                }
+                if (WellPhases::hasWater()) {
+                    current_rate -= well_state.surface_phase_rates[WellPhases::waterPhaseIdx()];
                 }
                 if (current_rate > production_controls.liquid_rate) {
                     well_state.production_cmode = WellProducerCMode::LRAT;

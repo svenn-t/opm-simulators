@@ -150,6 +150,14 @@ update_producer_targets(const Well& well,
         this->total_molar_fractions = cell_mole_fractions[this->connection_data.cell_index[0]];
     }
 
+    // With GASWAT, the aqueous liquid is the water, and there is no oil.
+    using WellPhases = CompWellPhases<FluidSystem>;
+    if (!WellPhases::hasOil() && prod_controls.hasControl(Well::ProducerCMode::ORAT)) {
+        OPM_THROW(std::runtime_error,
+                  "The producer " + this->name + " has an ORAT control, but the GASWAT "
+                  "option has no oil phase");
+    }
+
     this->bhp = prod_controls.bhp_limit;
     this->production_cmode = prod_controls.cmode;
 
@@ -159,11 +167,11 @@ update_producer_targets(const Well& well,
     const Scalar production_rate = -1000.0 * Opm::unit::cubic(Opm::unit::meter) / Opm::unit::day;
     switch (prod_controls.cmode) {
     case Well::ProducerCMode::BHP:
-        if (FluidSystem::phaseIsActive(FluidSystem::oilPhaseIdx)) {
+        if (WellPhases::hasOil()) {
             this->surface_phase_rates[FluidSystem::oilPhaseIdx] = production_rate;
         }
-        if (FluidSystem::phaseIsActive(FluidSystem::waterPhaseIdx)) {
-            this->surface_phase_rates[FluidSystem::waterPhaseIdx] = production_rate;
+        if (WellPhases::hasWater()) {
+            this->surface_phase_rates[WellPhases::waterPhaseIdx()] = production_rate;
         }
         if (FluidSystem::phaseIsActive(FluidSystem::gasPhaseIdx)) {
             this->surface_phase_rates[FluidSystem::gasPhaseIdx] = 100. * production_rate;
@@ -173,15 +181,18 @@ update_producer_targets(const Well& well,
         this->surface_phase_rates[FluidSystem::oilPhaseIdx] = -prod_controls.oil_rate;
         break;
     case Well::ProducerCMode::WRAT:
-        if constexpr (FluidSystem::waterEnabled) {
-            this->surface_phase_rates[FluidSystem::waterPhaseIdx] = -prod_controls.water_rate;
+        if (WellPhases::hasWater()) {
+            this->surface_phase_rates[WellPhases::waterPhaseIdx()] = -prod_controls.water_rate;
         }
         break;
     case Well::ProducerCMode::GRAT:
         this->surface_phase_rates[FluidSystem::gasPhaseIdx] = -prod_controls.gas_rate;
         break;
     case Well::ProducerCMode::LRAT:
-        this->surface_phase_rates[FluidSystem::oilPhaseIdx] = -prod_controls.liquid_rate;
+        this->surface_phase_rates[WellPhases::hasOil()
+                                      ? static_cast<unsigned>(FluidSystem::oilPhaseIdx)
+                                      : WellPhases::waterPhaseIdx()]
+            = -prod_controls.liquid_rate;
         break;
     default:
         break;

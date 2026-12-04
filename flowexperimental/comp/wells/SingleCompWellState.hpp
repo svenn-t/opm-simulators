@@ -22,6 +22,8 @@
 
 #include <opm/common/ErrorMacros.hpp>
 
+#include <flowexperimental/comp/wells/CompWellPhases.hpp>
+
 #include <opm/input/eclipse/Schedule/Well/WellEnums.hpp>
 #include <opm/simulators/wells/PerforationData.hpp>
 
