@@ -371,12 +371,12 @@ namespace detail
         /// Single cells are solved with their diagonal block, loops of at most
         /// UpwindTransportSettings::maxDirectSize unknowns directly, larger loops by Gauss-Seidel.
         ///
+        /// \param components The result of Opm::tarjan() for the graph of the coefficients.
         /// \return Statistics about the components.
         /// \throws std::runtime_error if a block or loop is singular, a solution value is not
         ///         finite, or Gauss-Seidel does not converge.
-        UpwindTransportStatistics solve()
+        UpwindTransportStatistics solve(const StronglyConnectedComponents& components)
         {
-            const auto components = tarjan(coefficients_.graph());
             UpwindTransportStatistics statistics;
             statistics.numComponents = components.numComponents();
             for (const auto cells : components.components()) {
@@ -692,6 +692,54 @@ namespace detail
 
 } // namespace detail
 
+/// \brief Solver for the systems of one matrix with solveReordered(), for many right-hand sides
+///        in separate calls.
+///
+/// The coefficients and the order of the cells (Opm::tarjan()) are computed once, in the
+/// constructor, and reused by every solve(). The matrix must outlive this object, and its entries
+/// must not change while it is in use, since the order depends on which blocks are nonzero.
+///
+/// \tparam Matrix Square sparse matrix with square N x N blocks, such as a `Dune::BCRSMatrix`.
+template <class Matrix>
+class UpwindTransportSolver
+{
+public:
+    /// \brief Collect the coefficients of the matrix and order its cells.
+    ///
+    /// \param matrix The matrix. Every row must have a diagonal block.
+    /// \throws std::invalid_argument if the matrix is not square or a row has no diagonal block.
+    /// \throws std::runtime_error on NaN or infinite values in the matrix.
+    explicit UpwindTransportSolver(const Matrix& matrix)
+        : coefficients_(matrix)
+        , components_(tarjan(coefficients_.graph()))
+    {}
+
+    /// \brief Solve for all right-hand sides, as solveReordered().
+    ///
+    /// \param rhs      One block vector of length `matrix.N()` per right-hand side.
+    /// \param x        The solution, in the layout of `rhs`. The values on entry are the initial
+    ///                 guess when a flow loop is solved by iteration; otherwise they are not used.
+    /// \param settings When flow loops are solved directly, and the tolerances and iteration limit
+    ///                 of the Gauss-Seidel sweeps otherwise.
+    /// \return Statistics about the components that were found and solved.
+    /// \throws std::invalid_argument if the sizes do not match.
+    /// \throws std::runtime_error on NaN or infinite values, a singular block or loop, or if
+    ///         Gauss-Seidel does not converge.
+    template <class Vectors>
+    UpwindTransportStatistics solve(const Vectors& rhs,
+                                    Vectors& x,
+                                    const UpwindTransportSettings& settings = {}) const
+    {
+        return detail::ReorderedSystem<detail::MatrixCoefficients<Matrix>, Vectors>(
+                   coefficients_, rhs, x, settings, "Opm::solveReordered")
+            .solve(components_);
+    }
+
+private:
+    detail::MatrixCoefficients<Matrix> coefficients_; //!< Coefficients of the matrix
+    StronglyConnectedComponents components_; //!< Order of the cells, from Opm::tarjan()
+};
+
 /// \brief Solve the block system `A x_q = b_q` described in the file comment.
 ///
 /// \tparam Matrix  Square sparse block matrix with square N x N blocks, such as
@@ -718,10 +766,7 @@ solveReordered(const Matrix& matrix,
                Vectors& x,
                const UpwindTransportSettings& settings = {})
 {
-    const detail::MatrixCoefficients<Matrix> coefficients(matrix);
-    return detail::ReorderedSystem<detail::MatrixCoefficients<Matrix>, Vectors>(
-               coefficients, rhs, x, settings, "Opm::solveReordered")
-        .solve();
+    return UpwindTransportSolver<Matrix>(matrix).solve(rhs, x, settings);
 }
 
 } // namespace Opm

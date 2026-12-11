@@ -290,6 +290,56 @@ BOOST_AUTO_TEST_CASE(ScalarMatchesDenseSolve)
     }
 }
 
+// The solver object orders the cells once and solves many times. Every solve must give the same
+// result as solveReordered(), bit for bit, with single cells, loops solved directly and loops solved
+// by Gauss-Seidel.
+BOOST_AUTO_TEST_CASE(SolverObjectMatchesSolveReordered)
+{
+    std::mt19937 rng(4321);
+    const double dt = 0.7;
+    const int n = 60;
+    for (const bool loops : {false, true}) {
+        auto edges = randomEdges(n, loops, rng);
+        if (loops) {
+            // At least one loop for certain
+            edges.push_back({0, 1, 1.0});
+            edges.push_back({1, 2, 1.0});
+            edges.push_back({2, 0, 1.0});
+        }
+        auto matrix = makeMatrix<1>(symmetricPattern(n, edges));
+        for (int c = 0; c < n; ++c) {
+            matrix[c][c] = randomReal(rng, 0.5, 2.0);
+        }
+        for (const Edge& edge : edges) {
+            matrix[edge.from][edge.from] += dt * edge.flux;
+            matrix[edge.to][edge.from] -= dt * edge.flux;
+        }
+
+        const Opm::UpwindTransportSolver<Matrix<1>> solver(matrix);
+        for (const auto& settings : {alwaysDirect(), alwaysIterate()}) {
+            for (int solve = 0; solve < 3; ++solve) {
+                const auto rhs = randomVectors<1>(2, n, rng);
+                Vectors<1> expected(2, typename Vectors<1>::value_type(n));
+                Vectors<1> x(2, typename Vectors<1>::value_type(n));
+                for (std::size_t q = 0; q < 2; ++q) {
+                    expected[q] = 0.0;
+                    x[q] = 0.0;
+                }
+                const auto expectedStatistics = Opm::solveReordered(matrix, rhs, expected, settings);
+                const auto statistics = solver.solve(rhs, x, settings);
+                BOOST_CHECK_EQUAL(maxDifference(x, expected), 0.0);
+                BOOST_CHECK_EQUAL(statistics.numComponents, expectedStatistics.numComponents);
+                BOOST_CHECK_EQUAL(statistics.numLoops, expectedStatistics.numLoops);
+                BOOST_CHECK_EQUAL(statistics.largestComponent, expectedStatistics.largestComponent);
+                BOOST_CHECK_EQUAL(statistics.maxIterations, expectedStatistics.maxIterations);
+                if (loops) {
+                    BOOST_CHECK_GT(statistics.numLoops, 0);
+                }
+            }
+        }
+    }
+}
+
 // 2x2 blocks like the tracer: the two components are coupled inside each cell, and flow in
 // different directions, so the cells form loops even though each component on its own has none.
 BOOST_AUTO_TEST_CASE(BlocksWithOppositeFlowMatchDenseSolve)

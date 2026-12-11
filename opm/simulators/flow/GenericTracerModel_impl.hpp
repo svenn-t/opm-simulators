@@ -57,6 +57,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -506,6 +507,16 @@ linearSolveReorder_(const TracerMatrix& M, std::vector<TracerVector>& x, std::ve
     // largest value of the solution, per right-hand side and block component
     std::vector<Scalar> reduced(1 + 2 * numValues);
 
+    // The cells are ordered once, for all passes: the matrix does not change between them. A
+    // failure is handled like a failed solve, so that all ranks still take part in every pass.
+    std::optional<UpwindTransportSolver<TracerMatrix>> solver;
+    try {
+        solver.emplace(M);
+    }
+    catch (const std::runtime_error& e) {
+        OpmLog::warning(fmt::format("Tracer reorder solver failed: {}", e.what()));
+    }
+
     UpwindTransportStatistics statistics;
     int passes = 1;
     const int maxPasses = parallel ? reorderMaxOuterIterations_ : 1;
@@ -520,19 +531,22 @@ linearSolveReorder_(const TracerMatrix& M, std::vector<TracerVector>& x, std::ve
 
         // A failure on one rank must not leave the other ranks waiting, so all ranks agree on
         // the result before they return
-        bool solved = true;
-        try {
-            // The values of x on entry are the initial guess of the Gauss-Seidel sweeps over large
-            // flow loops: the solution of the previous pass
-            const auto passStatistics = solveReordered(M, parallel ? rhs : b, x);
-            statistics.numComponents = passStatistics.numComponents;
-            statistics.numLoops = passStatistics.numLoops;
-            statistics.largestComponent = passStatistics.largestComponent;
-            statistics.maxIterations = std::max(statistics.maxIterations, passStatistics.maxIterations);
-        }
-        catch (const std::runtime_error& e) {
-            OpmLog::warning(fmt::format("Tracer reorder solver failed: {}", e.what()));
-            solved = false;
+        bool solved = solver.has_value();
+        if (solved) {
+            try {
+                // The values of x on entry are the initial guess of the Gauss-Seidel sweeps over
+                // large flow loops: the solution of the previous pass
+                const auto passStatistics = solver->solve(parallel ? rhs : b, x);
+                statistics.numComponents = passStatistics.numComponents;
+                statistics.numLoops = passStatistics.numLoops;
+                statistics.largestComponent = passStatistics.largestComponent;
+                statistics.maxIterations = std::max(statistics.maxIterations,
+                                                    passStatistics.maxIterations);
+            }
+            catch (const std::runtime_error& e) {
+                OpmLog::warning(fmt::format("Tracer reorder solver failed: {}", e.what()));
+                solved = false;
+            }
         }
 
         if (!parallel) {
