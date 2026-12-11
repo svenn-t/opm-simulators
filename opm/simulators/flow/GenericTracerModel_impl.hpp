@@ -475,6 +475,11 @@ template<class Grid, class GridView, class DofMapper, class Stencil, class Fluid
 bool GenericTracerModel<Grid,GridView,DofMapper,Stencil,FluidSystem,Scalar>::
 linearSolveReorder_(const TracerMatrix& M, std::vector<TracerVector>& x, std::vector<TracerVector>& b)
 {
+    // In parallel runs, each rank solves its own interior cells. The overlap rows are invalid
+    // (identity with zero residual), so the update is zero in the overlap cells, and the inflow
+    // from other ranks is taken at the concentration of the previous time step. The solve is then
+    // only approximate, and it does not conserve tracer mass exactly at the boundaries between
+    // ranks. The ISTL solver couples the ranks and has no such error.
     OPM_TIMEBLOCK(tracerSolveReorder);
     for (auto& v : x) {
         v = 0.0;
