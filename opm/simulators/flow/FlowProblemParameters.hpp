@@ -83,6 +83,15 @@ struct TracerSolver { static constexpr auto value = "istl"; };
 // Time steps that use the ISTL tracer solver after the reorder solver failed for a tracer batch
 struct TracerReorderRetrySteps { static constexpr int value = 10; };
 
+// Most passes of the reorder tracer solver in parallel runs, each a solve on every rank followed by
+// an exchange of the overlap cells
+struct TracerReorderMaxOuterIterations { static constexpr int value = 100; };
+
+// The passes of the reorder tracer solver in parallel runs stop when the largest change of the
+// overlap cells in a pass is at most this times the largest value of the solution
+template<class Scalar>
+struct TracerReorderOuterTolerance { static constexpr Scalar value = 1e-8; };
+
 // Use saturation-weighted instead of arithmetic averages of the phase densities
 // in the gravity term of the phase potential across a face
 struct SaturationWeightedDensity { static constexpr bool value = false; };

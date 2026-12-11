@@ -52,7 +52,9 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -475,37 +477,122 @@ template<class Grid, class GridView, class DofMapper, class Stencil, class Fluid
 bool GenericTracerModel<Grid,GridView,DofMapper,Stencil,FluidSystem,Scalar>::
 linearSolveReorder_(const TracerMatrix& M, std::vector<TracerVector>& x, std::vector<TracerVector>& b)
 {
-    // In parallel runs, each rank solves its own interior cells. The overlap rows are invalid
-    // (identity with zero residual), so the update is zero in the overlap cells, and the inflow
-    // from other ranks is taken at the concentration of the previous time step. The solve is then
-    // only approximate, and it does not conserve tracer mass exactly at the boundaries between
-    // ranks. The ISTL solver couples the ranks and has no such error.
+    // Each rank solves its own cells in the order of the flow. In parallel runs this is repeated in
+    // passes, like a block Jacobi iteration between the ranks: the overlap rows are identity rows,
+    // and their right-hand side is set to the solution of the owning rank from the previous pass
+    // (zero in the first pass). So the inflow from other ranks enters each pass as a known value,
+    // and the solution of the owned cells is exchanged after each pass. The passes stop when the
+    // overlap cells no longer change; then the owned rows satisfy the coupled system of all ranks.
+    // For flow without loops across ranks this is exact after the number of rank boundaries that
+    // the flow crosses plus one passes.
     OPM_TIMEBLOCK(tracerSolveReorder);
     for (auto& v : x) {
         v = 0.0;
     }
 
-    // A fallback to the ISTL solver communicates, so all ranks must agree on the result
-    bool solved = true;
-    try {
-        const auto statistics = solveReordered(M, b, x);
-        OpmLog::debug(fmt::format("Tracer reorder solver: {} components, {} loops, "
-                                  "largest component {} cells, {} Gauss-Seidel sweeps",
-                                  statistics.numComponents,
-                                  statistics.numLoops,
-                                  statistics.largestComponent,
-                                  statistics.maxIterations));
-    }
-    catch (const std::runtime_error& e) {
-        OpmLog::warning(fmt::format("Tracer reorder solver failed: {}", e.what()));
-        solved = false;
-    }
     const auto& comm = gridView_.comm();
-    if (comm.min(static_cast<int>(solved)) == 0) {
-        return false;
+    const bool parallel = comm.size() > 1;
+    constexpr int blockSize = TracerVector::block_type::dimension;
+    const std::size_t numValues = blockSize * b.size();
+
+    // The right-hand side of a pass: b with the overlap values of the previous pass. b itself is
+    // kept unchanged, as the ISTL fallback uses it.
+    std::vector<TracerVector> rhs;
+    if (parallel) {
+        rhs = b;
     }
 
-    syncOverlap_(x);
+    // Per pass: whether any rank failed, then the largest change of the overlap cells and the
+    // largest value of the solution, per right-hand side and block component
+    std::vector<Scalar> reduced(1 + 2 * numValues);
+
+    UpwindTransportStatistics statistics;
+    int passes = 1;
+    const int maxPasses = parallel ? reorderMaxOuterIterations_ : 1;
+    for (int pass = 1; pass <= maxPasses; ++pass) {
+        if (parallel) {
+            for (std::size_t q = 0; q < b.size(); ++q) {
+                for (const int row : overlapRows_) {
+                    rhs[q][row] = x[q][row];
+                }
+            }
+        }
+
+        // A failure on one rank must not leave the other ranks waiting, so all ranks agree on
+        // the result before they return
+        bool solved = true;
+        try {
+            // The values of x on entry are the initial guess of the Gauss-Seidel sweeps over large
+            // flow loops: the solution of the previous pass
+            const auto passStatistics = solveReordered(M, parallel ? rhs : b, x);
+            statistics.numComponents = passStatistics.numComponents;
+            statistics.numLoops = passStatistics.numLoops;
+            statistics.largestComponent = passStatistics.largestComponent;
+            statistics.maxIterations = std::max(statistics.maxIterations, passStatistics.maxIterations);
+        }
+        catch (const std::runtime_error& e) {
+            OpmLog::warning(fmt::format("Tracer reorder solver failed: {}", e.what()));
+            solved = false;
+        }
+
+        if (!parallel) {
+            if (!solved) {
+                return false;
+            }
+            break;
+        }
+
+        syncOverlap_(x);
+
+        std::ranges::fill(reduced, Scalar{0});
+        reduced[0] = solved ? 0 : 1;
+        for (std::size_t q = 0; q < b.size(); ++q) {
+            for (int a = 0; a < blockSize; ++a) {
+                Scalar& change = reduced[1 + q * blockSize + a];
+                Scalar& scale = reduced[1 + numValues + q * blockSize + a];
+                for (const int row : overlapRows_) {
+                    change = std::max(change, std::abs(x[q][row][a] - rhs[q][row][a]));
+                }
+                for (const auto& block : x[q]) {
+                    scale = std::max(scale, std::abs(block[a]));
+                }
+            }
+        }
+        comm.max(reduced.data(), static_cast<int>(reduced.size()));
+
+        if (reduced[0] != 0) {
+            return false;
+        }
+        bool converged = true;
+        for (std::size_t i = 0; i < numValues; ++i) {
+            converged = converged && reduced[1 + i] <= reorderOuterTolerance_ * reduced[1 + numValues + i];
+        }
+        if (converged) {
+            passes = pass;
+            break;
+        }
+        if (pass == maxPasses) {
+            Scalar largestRelativeChange = 0;
+            for (std::size_t i = 0; i < numValues; ++i) {
+                if (reduced[1 + numValues + i] > 0) {
+                    largestRelativeChange = std::max(largestRelativeChange,
+                                                     reduced[1 + i] / reduced[1 + numValues + i]);
+                }
+            }
+            OpmLog::warning(fmt::format("Tracer reorder solver: the overlap cells did not converge in "
+                                        "{} passes, the largest relative change in the last pass is {:.2e}",
+                                        maxPasses, largestRelativeChange));
+            return false;
+        }
+    }
+
+    OpmLog::debug(fmt::format("Tracer reorder solver: {} components, {} loops, "
+                              "largest component {} cells, {} Gauss-Seidel sweeps, {} passes",
+                              statistics.numComponents,
+                              statistics.numLoops,
+                              statistics.largestComponent,
+                              statistics.maxIterations,
+                              passes));
     return true;
 }
 

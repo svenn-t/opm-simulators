@@ -172,6 +172,15 @@ protected:
     CellConnectivity tracerConnectivity_;
     bool useReorderSolver_ = false;
 
+    //! Matrix rows of the overlap cells, empty in serial runs
+    std::vector<int> overlapRows_;
+
+    //! Most passes (local solve and overlap exchange) of the reorder solver in parallel runs
+    int reorderMaxOuterIterations_ = 100;
+
+    //! Relative tolerance on the change of the overlap cells of the reorder solver passes
+    Scalar reorderOuterTolerance_ = 1e-8;
+
     std::vector<TracerVector> tracerConcentration_;
     std::vector<TracerVectorSingle> freeTracerConcentration_;
     std::vector<TracerVectorSingle> solTracerConcentration_;

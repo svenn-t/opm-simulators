@@ -197,6 +197,17 @@ public:
             throw std::invalid_argument("The number of tracer reorder retry steps must not be "
                                         "negative, got " + std::to_string(reorderRetrySteps_));
         }
+
+        this->reorderMaxOuterIterations_ = Parameters::Get<Parameters::TracerReorderMaxOuterIterations>();
+        if (this->reorderMaxOuterIterations_ < 1) {
+            throw std::invalid_argument("The most passes of the tracer reorder solver must be at "
+                                        "least 1, got " + std::to_string(this->reorderMaxOuterIterations_));
+        }
+        this->reorderOuterTolerance_ = Parameters::Get<Parameters::TracerReorderOuterTolerance<Scalar>>();
+        if (!(this->reorderOuterTolerance_ >= 0.0)) {
+            throw std::invalid_argument("The tolerance of the tracer reorder solver passes must not be "
+                                        "negative, got " + std::to_string(this->reorderOuterTolerance_));
+        }
     }
 
     void prepareTracerBatches()
@@ -283,7 +294,7 @@ public:
         if (this->numTracers() > 0) {
             std::vector<int> interiorRows;
             detail::findOverlapAndInterior(simulator_.vanguard().grid(), simulator_.model().dofMapper(),
-                                           overlapRows_, interiorRows);
+                                           this->overlapRows_, interiorRows);
         }
 
         this->buildAquiferTracerConnections_(local_deferredLogger);
@@ -1100,7 +1111,7 @@ protected:
                     continue;
                 }
                 auto& matrix = tr.mat->istlMatrix();
-                for (const auto row : overlapRows_) {
+                for (const auto row : this->overlapRows_) {
                     matrix[row] = 0.0;
                     auto& diag = *tr.blockAddresses_.diag[row];
                     diag[Free][Free] = 1.0;
@@ -1618,7 +1629,6 @@ protected:
 
     std::vector<TracerBatch<TracerVector>> tbatch;
     std::array<std::array<std::vector<Scalar>,numPhases>,2> vol1_;
-    std::vector<int> overlapRows_; //!< Matrix rows of the overlap cells, empty in serial runs
 
     struct AquiferTracerCellSpec {
         int tracerIdx{};
