@@ -183,15 +183,6 @@ public:
             }
         }
 
-        // In parallel runs, each rank solves its own cells, see linearSolveReorder_
-        if (this->useReorderSolver_ && this->numTracers() > 0 &&
-            simulator_.vanguard().grid().comm().size() > 1)
-        {
-            OpmLog::info("Tracer model: the reorder solver is approximate in parallel runs "
-                         "(inflow from other ranks is lagged); use --tracer-solver=istl "
-                         "for exact mass conservation.");
-        }
-
         reorderRetrySteps_ = Parameters::Get<Parameters::TracerReorderRetrySteps>();
         if (reorderRetrySteps_ < 0) {
             throw std::invalid_argument("The number of tracer reorder retry steps must not be "
