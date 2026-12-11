@@ -434,6 +434,7 @@ linearSolveBatchwise_(const TracerMatrix& M, std::vector<TracerVector>& x, std::
             solver->apply(x[nrhs], b[nrhs], result);
             converged = (converged && result.converged);
         }
+        syncOverlap_(x);
         return converged;
     }
     else
@@ -499,13 +500,20 @@ linearSolveReorder_(const TracerMatrix& M, std::vector<TracerVector>& x, std::ve
         return false;
     }
 
+    syncOverlap_(x);
+    return true;
+}
+
+template<class Grid, class GridView, class DofMapper, class Stencil, class FluidSystem, class Scalar>
+void GenericTracerModel<Grid,GridView,DofMapper,Stencil,FluidSystem,Scalar>::
+syncOverlap_(std::vector<TracerVector>& x) const
+{
     // The overlap cells get the solution of the rank that owns them
-    if (comm.size() > 1) {
+    if (gridView_.comm().size() > 1) {
         auto handle = VectorVectorDataHandle<GridView, std::vector<TracerVector>>(x, gridView_);
         gridView_.communicate(handle, Dune::InteriorBorder_All_Interface,
                               Dune::ForwardCommunication);
     }
-    return true;
 }
 
 } // namespace Opm
